@@ -1,57 +1,61 @@
 # Quiet Meridian
 
-## Premise
+Quiet Meridian is an offline, keyboard-and-mouse space survey. Fly MERIDIAN across a fixed chart, recover two bearings, and transmit at the crossing. The ringed giant, fractured ice moon, and derelict relay each record part of the signal.
 
-You pilot MERIDIAN across a fixed star chart. A ringed giant, a fractured ice moon, and a dead relay each preserve a different piece of a signal. Recover two bearings to triangulate its source, then fly to the crossing and transmit your call sign.
+## Play
 
-## Controls
+Open `game/index.html` in desktop Chrome. The page loads its stylesheet and classic script locally and requires neither a server nor an install.
 
 | Input | Action |
-|---|---|
-| WASD or arrow keys | Fly |
-| E | Scan a nearby site or transmit at the beacon |
-| Mouse hover | Inspect distance and estimated fuel to reach interaction range |
-| Reset | Begin a new survey |
+| --- | --- |
+| WASD or arrow keys | Fly. Combine two directions for normalized diagonal flight. |
+| E | Scan an in-range site or transmit at the revealed beacon. |
+| Mouse | Inspect a site or chart point for distance and estimated fuel. |
+| Reset | Start a fresh survey at launch with a full tank. |
 
-The ship starts with 100 fuel and spends it only while moving. The relay restores the tank on its first scan. An emergency return restores the tank and keeps the survey log and relay state.
+The tank holds 100 units. Flight uses 0.12 fuel per chart unit of actual movement at a speed of 5.8 chart units per second. The hover estimate uses the same rate and estimates the shortest cardinal-and-diagonal keyboard path to interaction range. The segmented gauge reflects the exact tank level and the numeric HUD rounds it up to a whole unit.
 
 ## Walkthrough
 
-Fly northeast from launch to the ringed giant and scan in range. Watch the orbital alignment repeat the same three pulses. Then fly southeast to the ice moon. Its scan reveals a straight antenna amid the branching fractures. Follow the two bearings to the marked crossing, enter contact range, and press E. The contact log shows MERIDIAN’s outgoing call, the reply, and the final line.
+1. From launch, fly northeast toward **01 Ringed giant**. Press **E** when the scan prompt appears. The 077° line reaches the edge of the chart and the finding appears in the survey log.
+2. Fly southeast to **02 Fractured ice moon** and scan it for the 043° bearing. The two lines meet at the amber diamond. A single ring expands from the crossing.
+3. Optionally visit **03 Derelict relay** before contact. Its 102° log entry contains a buffered transmission. The relay lights up and tops off the tank once per survey. The first two lines stay visible.
+4. Fly to the amber diamond and press **E** when the transmit prompt appears. The outgoing call appears immediately. The reply follows at 1.65 seconds and the final observation at 3.05 seconds.
 
-The longer route starts at the relay. Its first scan lights the truss in sequence, recovers the buffered transmission, and refills the tank. Scan a second site and head to the beacon. You can visit the remaining site before contact to complete the survey log. The first two bearings stay on the chart.
+Any two sites can reveal the same crossing. For an early fuel stop, fly north from launch toward the relay and then toward the ringed giant. A fuel-out returns the ship to launch and refills the tank while preserving the scans, revealed beacon, original bearings, and relay use.
 
-## Source outline
+## Verified route fuel
 
-| File | Role |
-|---|---|
-| game/index.html | Flight chart, fuel gauge, survey log, contact log, and keyboard guide |
-| game/survey.css | Desktop and compact layouts, log hierarchy, and gauge styling |
-| game/survey.js | Fixed chart, original site art, flight and fuel, scan effects, triangulation, and timed contact |
-| main.ts | Node 22 entry that copies the game and screenshots and generates the kit dossier |
-| vendor/makefun-game.ts | Unchanged kit dossier builder |
+These figures are remaining fuel at transmit range in desktop Chrome. The checks flew keyboard paths between valid points in each range, before pressing **E**. Relay paths include a short in-range reposition to check that a second scan does not restore fuel. Fuel varies with the chosen approach. Every measured route reached contact with no emergency return.
 
-The entry uses classic scripts and local assets. Open `game/index.html` in desktop Chrome to play. `screenshots/01-signal-intersection.jpg` is the cover.
+| Scan order | Reference target | Measured fuel at contact |
+| --- | ---: | ---: |
+| 01 → 02 | 24.84 | **23.42** |
+| 01 → 02 → 03 | 42.91 | 41.14 |
+| 01 → 03 | 42.28 | 41.14 |
+| 01 → 03 → 02 | 22.50 | 23.45 |
+| 02 → 01 | 21.30 | 24.36 |
+| 02 → 01 → 03 | 43.00 | 41.14 |
+| 02 → 03 | 42.47 | 41.14 |
+| 02 → 03 → 01 | 39.10 | 39.74 |
+| 03 → 01 | 34.56 | **34.66** |
+| 03 → 01 → 02 | 18.68 | 22.25 |
+| 03 → 02 | 19.47 | 22.25 |
+| 03 → 02 → 01 | 10.77 | **11.57** |
 
-## Route checks
+All 12 routes were checked for the outgoing, reply, and ending sequence. The browser checks also covered stationary fuel, the single beacon pulse, the optional third scan, one-time refueling, emergency return, reset, hover estimation, and compact layout width. Browser automation advances the check clock. A manually timed first playthrough was outside these measurements. The 01 → 02 benchmark represents roughly 1 minute 50 seconds in motion, plus route planning, reading, and contact.
 
-All twelve routes reached contact on keyboard input in offline Chromium. Values are internal fuel units rounded to two decimals. A dash marks a route without a relay refill.
+## Source and packaging
 
-| Scans before contact | Fuel immediately before refill | Fuel at contact |
-|---|---:|---:|
-| 01 → 02 | — | 24.84 |
-| 01 → 02 → 03 | 21.36 | 42.91 |
-| 01 → 03 | 52.57 | 42.28 |
-| 01 → 03 → 02 | 52.57 | 22.50 |
-| 02 → 01 | — | 21.30 |
-| 02 → 01 → 03 | 28.11 | 43.00 |
-| 02 → 03 | 28.38 | 42.47 |
-| 02 → 03 → 01 | 28.38 | 39.10 |
-| 03 → 01 | 64.85 | 34.56 |
-| 03 → 01 → 02 | 64.85 | 18.68 |
-| 03 → 02 | 64.85 | 19.47 |
-| 03 → 02 → 01 | 64.85 | 10.77 |
+| Path | Contents |
+| --- | --- |
+| `game/index.html` | Flight chart, fuel gauge, survey log, contact log, and controls. |
+| `game/survey.css` | Desktop chart and log grid, compact layout, typography, and controls. |
+| `game/survey.js` | Fixed map, original Canvas art, movement and fuel, scan and contact state, and rendering. |
+| `screenshots/` | Chrome renders of the bearing, the triangulated beacon, and the completed contact. The intersection is the cover. |
+| `main.ts` | Node 22.18+ entry that copies the game and gameplay renders and writes the kit dossier. |
+| `vendor/makefun-game.ts` | Byte-for-byte copy of the supplied make.fun dossier library. |
 
-The direct 01 → 02 route also completed at 19.69 fuel after a deliberate wrong turn and correction. The clean relay-first 03 → 01 route took about 37 seconds more flight time than the clean direct route. A separate forced fuel-out returned the ship to launch with the tank full, the first two findings and beacon intact, and the refill already spent.
+Run `node main.ts` to write `out/game/`, `out/screenshots/`, and `out/dossier.json`. Set `MAKEFUN_OUTPUT_DIR` to another destination when needed. The game files work directly from the source tree or the resulting game folder.
 
-A fresh agent playtester navigated from the visible chart only. After an initial wrong turn south and a correction, they skipped the relay and transmitted at the beacon with 17 fuel displayed. No emergency return occurred.
+The game source is distributed under the MIT License.
