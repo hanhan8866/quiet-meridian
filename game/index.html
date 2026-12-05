@@ -3,48 +3,61 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0b1524">
   <title>Quiet Meridian</title>
   <link rel="stylesheet" href="survey.css">
-  <script defer src="survey.js"></script>
+  <script src="survey.js" defer></script>
 </head>
 <body>
-  <main class="console" aria-label="Quiet Meridian survey console">
-    <header class="mast">
+  <main class="console" aria-labelledby="game-title">
+    <header class="masthead">
       <div class="identity">
         <span class="insignia" aria-hidden="true"><i></i></span>
-        <h1>Quiet Meridian</h1>
+        <h1 id="game-title">Quiet Meridian</h1>
       </div>
-      <div class="fuel" role="meter" aria-label="Fuel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
-        <div><span>FUEL</span><strong><b id="fuel-amount">100</b><span> / 100</span></strong></div>
-        <div class="fuel-bar" aria-hidden="true"></div>
+      <div class="fuel">
+        <div class="fuel-heading">
+          <span class="eyebrow">Fuel</span>
+          <span class="fuel-numbers"><output id="fuel-value">100</output><span> / 100</span></span>
+        </div>
+        <meter class="visually-hidden" id="fuel-meter" min="0" max="100" value="100" aria-label="Fuel remaining"></meter>
+        <div class="fuel-bars" id="fuel-bars" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+        </div>
       </div>
     </header>
+
     <div class="workspace">
-      <section class="chart" aria-label="Flight chart">
-        <canvas id="chart" aria-label="Flight chart with three survey sites"></canvas>
-        <div class="chart-label">FLIGHT CHART</div>
-        <div class="status" id="status" role="status" hidden></div>
-        <div class="inspect" id="inspect" hidden></div>
-        <section class="contact" id="contact" aria-label="Contact log" aria-live="polite" hidden>
-          <h2>Contact log</h2>
-          <p id="outgoing"><span>OUTGOING</span> <strong>MERIDIAN calling. Do you copy?</strong></p>
-          <p id="reply" hidden><span>REPLY</span> <strong>MERIDIAN calling. Do you copy?</strong></p>
-          <p id="conclusion" hidden>The beacon repeated our call sign in our own voice.</p>
+      <section class="chart-frame" aria-labelledby="chart-heading">
+        <canvas id="chart" width="860" height="620" aria-label="Flight chart with a launch point and three survey sites" data-beacon="hidden"></canvas>
+        <h2 id="chart-heading" class="eyebrow">Flight chart</h2>
+        <p id="status" role="status"></p>
+        <p id="action" class="action" hidden></p>
+        <div id="inspection" class="inspection" hidden></div>
+
+        <section id="contact" class="contact" aria-labelledby="contact-heading" aria-live="polite" hidden>
+          <h2 id="contact-heading">Contact log</h2>
+          <p class="transmission" data-stage="outgoing" hidden><span>Outgoing</span> <strong>MERIDIAN calling. Do you copy?</strong></p>
+          <p class="transmission" data-stage="reply" hidden><span>Reply</span> <strong>MERIDIAN calling. Do you copy?</strong></p>
+          <p class="ending" data-stage="ending" hidden>The beacon repeated our call sign in our own voice.</p>
         </section>
       </section>
-      <aside class="journal" aria-label="Survey log">
-        <h2>Survey log</h2>
-        <ol id="findings" aria-live="polite">
-          <li class="launch-record"><span>LAUNCH</span><strong>Call sign MERIDIAN</strong></li>
-        </ol>
+
+      <aside class="log" aria-labelledby="log-heading">
+        <h2 id="log-heading">Survey log</h2>
+        <div class="launch-card">
+          <p class="eyebrow">Launch</p>
+          <p>Call sign <strong>MERIDIAN</strong></p>
+        </div>
+        <ol id="findings" aria-live="polite"></ol>
       </aside>
     </div>
-    <footer class="controls">
-      <span><kbd>WASD</kbd><span class="alternate"> / arrows</span> Fly</span>
+
+    <footer class="controls" aria-label="Controls">
+      <span><kbd>WASD</kbd><kbd class="arrows" aria-label="Arrow keys">↑←↓→</kbd> Fly</span>
       <span><kbd>E</kbd> Scan / transmit</span>
-      <span><span class="pointer" aria-hidden="true"></span> Mouse inspect</span>
-      <button id="reset" type="button" title="Restart survey">Reset</button>
+      <span><i class="pointer-icon" aria-hidden="true"></i> Mouse inspect</span>
+      <button id="reset" type="button">Reset</button>
     </footer>
   </main>
 </body>
