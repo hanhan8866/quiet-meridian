@@ -1,512 +1,608 @@
-'use strict';
+"use strict";
 
-const WIDTH = 860;
-const HEIGHT = 620;
-const SPEED = 5.8;
-const TANK = 100;
-const FUEL_PER_UNIT = 0.12;
-const REVEAL_SECONDS = 0.86;
-const BEACON_APPEARS_AT = 0.88;
-const PULSE_SECONDS = 0.62;
-const LAUNCH = { x: 150, y: 485 };
-const BEACON = { x: 663, y: 245, range: 48, name: 'Beacon' };
-const SITES = [
-  { id: '01', x: 322, y: 322, range: 71, name: 'Ringed giant', finding: 'Identical three-pulse signal at each orbital alignment.' },
-  { id: '02', x: 435, y: 487, range: 72, name: 'Fractured ice moon', finding: 'A straight antenna is buried in a branching fracture.' },
-  { id: '03', x: 113, y: 126, range: 80, name: 'Derelict relay', finding: 'Its buffer still holds an outgoing transmission.' },
-];
+(() => {
+  const TANK = 100;
+  const FUEL_PER_UNIT = 0.12;
+  const SPEED = 5.8;
+  const TAU = 2 * Math.PI;
+  const AMBER = "#e5c58a";
+  const LAUNCH = { x: 150, y: 485, title: "Launch", radius: 18 };
+  const BEACON = { x: 663, y: 245, title: "New beacon", range: 48 };
+  const SITES = [
+    {
+      id: 1, number: "01", title: "Ringed giant", x: 322, y: 322, range: 71, bearing: "077°",
+      finding: "Identical three-pulse signal at each orbital alignment.",
+      mark: { x: 322, y: 204 }, radius: 50,
+    },
+    {
+      id: 2, number: "02", title: "Fractured ice moon", x: 435, y: 487, range: 72, bearing: "043°",
+      finding: "A straight antenna is buried in a branching fracture.",
+      mark: { x: 435, y: 552 }, radius: 39,
+    },
+    {
+      id: 3, number: "03", title: "Derelict relay", x: 113, y: 126, range: 80, bearing: "102°",
+      finding: "A buffered call survived on emergency power.",
+      mark: { x: 113, y: 184 }, radius: 48,
+    },
+  ];
+  const CALL = "MERIDIAN calling. Do you copy?";
+  const chart = document.querySelector("#chart");
+  const context = chart.getContext("2d");
+  const width = chart.width;
+  const height = chart.height;
+  const fuelMeter = document.querySelector("#fuel-meter");
+  const fuelValue = document.querySelector("#fuel-value");
+  const fuelBars = Array.from(document.querySelector("#fuel-bars").children);
+  const findings = document.querySelector("#findings");
+  const status = document.querySelector("#status");
+  const action = document.querySelector("#action");
+  const inspection = document.querySelector("#inspection");
+  const contact = document.querySelector("#contact");
+  const outgoing = contact.querySelector('[data-stage="outgoing"]');
+  const reply = contact.querySelector('[data-stage="reply"]');
+  const ending = contact.querySelector('[data-stage="ending"]');
+  const resetButton = document.querySelector("#reset");
 
-const chart = document.querySelector('#chart');
-const ctx = chart.getContext('2d');
-const log = document.querySelector('#findings');
-const inspect = document.querySelector('#inspect');
-const keys = new Set();
-const readings = [];
-const ship = { ...LAUNCH, angle: -0.75, moving: false };
-const fuelMeter = document.querySelector('.fuel');
-const fuelAmount = document.querySelector('#fuel-amount');
-const statusLine = document.querySelector('#status');
-const contact = document.querySelector('#contact');
-const reply = document.querySelector('#reply');
-const conclusion = document.querySelector('#conclusion');
-const amber = '#ffd48c';
-const ivory = '#f1f1df';
-let pointer = null;
-let time = 0;
-let previousFrame = null;
-let fuel = TANK;
-let relayUsed = false;
-let triangulation = null;
-let contactTime = null;
-let statusUntil = 0;
-
-function segment(x, y, toX, toY, color, width = 1) {
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(toX, toY);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width;
-  ctx.stroke();
-}
-
-function ellipse(x, y, rx, ry, color, width = 1, rotation = 0) {
-  ctx.beginPath();
-  ctx.ellipse(x, y, rx, ry, rotation, 0, Math.PI * 2);
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width;
-  ctx.stroke();
-}
-
-function label(value, x, y, size, color, align = 'left', weight = 500) {
-  ctx.fillStyle = color;
-  ctx.textAlign = align;
-  ctx.font = `${weight} ${size}px "DejaVu Sans Mono", monospace`;
-  ctx.fillText(value, x, y);
-}
-
-function glow(x, y, radius, color) {
-  const gradient = ctx.createRadialGradient(x, y, 0, x, y, radius);
-  gradient.addColorStop(0, color);
-  gradient.addColorStop(1, 'transparent');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
-}
-
-function makeSky() {
-  const sky = document.createElement('canvas');
-  sky.width = WIDTH * 2;
-  sky.height = HEIGHT * 2;
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const g = sky.getContext('2d');
-  g.scale(2, 2);
-  g.fillStyle = '#081324';
-  g.fillRect(0, 0, WIDTH, HEIGHT);
-  for (const [x, y, r, shade] of [[190, 270, 375, '#162944'], [540, 545, 280, '#1a3155'], [663, 245, 140, '#040c19']]) {
-    const cloud = g.createRadialGradient(x, y, 0, x, y, r);
-    cloud.addColorStop(0, shade);
-    cloud.addColorStop(1, 'transparent');
-    g.fillStyle = cloud;
-    g.fillRect(0, 0, WIDTH, HEIGHT);
-  }
-  let seed = 81291;
-  const random = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 4294967296;
+  const movementKeys = {
+    a: "left", arrowleft: "left", d: "right", arrowright: "right",
+    w: "up", arrowup: "up", s: "down", arrowdown: "down",
   };
-  for (let i = 0; i < 320; i++) {
-    const x = random() * WIDTH;
-    const y = random() * HEIGHT;
-    const brightness = random();
-    if (Math.hypot(x - BEACON.x, y - BEACON.y) < 82) continue;
-    g.fillStyle = `rgba(157,190,227,${0.1 + brightness * 0.4})`;
-    g.fillRect(x, y, brightness > 0.93 ? 2.4 : 1.15, brightness > 0.93 ? 2.4 : 1.15);
-  }
-  g.strokeStyle = '#6d96c21b';
-  g.lineWidth = 0.7;
-  for (let x = 38; x < WIDTH; x += 64) {
-    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, HEIGHT); g.stroke();
-  }
-  for (let y = 26; y < HEIGHT; y += 64) {
-    g.beginPath(); g.moveTo(0, y); g.lineTo(WIDTH, y); g.stroke();
-  }
-  g.strokeStyle = '#94b7d73e';
-  g.strokeRect(12, 12, WIDTH - 24, HEIGHT - 24);
-  ctx.restore();
-  return sky;
-}
+  const pressed = new Set();
+  const timers = new Set();
+  const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const fuelForDistance = units => units * FUEL_PER_UNIT;
+  const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+  let survey;
+  let pointer = null;
+  let previousTime = null;
+  let clock = 0;
+  let redraw = true;
+  let shownFuel;
+  let shownAction;
+  let shownInspection;
+  let paintWasAnimated = false;
 
-const sky = makeSky();
-
-function orbitPulse(site, reading) {
-  if (!reading) return;
-  const cycle = (time - reading.time) % 6;
-  const alignment = cycle < 1.5 ? Math.floor(cycle / 0.25) : -1;
-  const angle = -0.55 + cycle / 6 * Math.PI * 2;
-  const orbitX = site.x + Math.cos(angle) * 105;
-  const orbitY = site.y + Math.sin(angle) * 105;
-  ellipse(orbitX, orbitY, 4, 4, '#b9def8', 2);
-  for (let i = 0; i < 3; i++) {
-    const angle = -0.55 + i * 0.12;
-    const x = site.x + Math.cos(angle) * 105;
-    const y = site.y + Math.sin(angle) * 105;
-    ctx.fillStyle = alignment === i * 2 ? '#e8f5ff' : '#7aa6cc';
-    ctx.beginPath();
-    ctx.arc(x, y, alignment === i * 2 ? 4.5 : 2.6, 0, Math.PI * 2);
-    ctx.fill();
-    if (alignment === i * 2) glow(x, y, 24, '#b6eaffaa');
+  function newSurvey() {
+    return {
+      ship: { x: LAUNCH.x, y: LAUNCH.y, angle: -Math.PI / 4 },
+      fuel: TANK,
+      scans: [],
+      bearings: [],
+      revealTime: null,
+      relayTime: null,
+      bufferedCall: null,
+      transmitting: false,
+    };
   }
-}
 
-function drawGiant(site, reading) {
-  const { x, y } = site;
-  glow(x, y, 118, '#668eac3c');
-  ellipse(x, y, 105, 105, '#a0c1de27');
-  ellipse(x, y, 99, 26, '#7392b3', 2.2, -0.39);
-  ellipse(x, y, 95, 18, '#b0c4d9', 1.5, -0.39);
-  const body = ctx.createLinearGradient(x - 48, y - 40, x + 36, y + 51);
-  body.addColorStop(0, '#b2cad8');
-  body.addColorStop(0.33, '#6988a6');
-  body.addColorStop(0.78, '#304f72');
-  body.addColorStop(1, '#142c49');
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(x, y, 49, 0, Math.PI * 2);
-  ctx.fillStyle = body;
-  ctx.fill();
-  ctx.clip();
-  for (let i = 0; i < 12; i++) {
-    const offset = i * 8 - 46;
-    ctx.beginPath();
-    ctx.moveTo(x - 55, y + offset + 5);
-    ctx.quadraticCurveTo(x, y + offset + 23, x + 55, y + offset - 7);
-    ctx.strokeStyle = i % 3 === 0 ? '#dce7ee41' : '#172f5662';
-    ctx.lineWidth = i % 3 === 0 ? 4 : 2.5;
-    ctx.stroke();
+  function clearInput() {
+    pressed.clear();
   }
-  ctx.restore();
-  ellipse(x, y, 49, 49, '#c2d9ed95', 1.3);
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(-0.39);
-  for (const [ry, color, width] of [[26, '#9bb4cd', 4], [20, '#dbe7ef', 1.5], [16, '#6987a7', 2]]) {
+
+  function reset() {
+    for (const timer of timers) window.clearTimeout(timer);
+    timers.clear();
+    clearInput();
+    survey = newSurvey();
+    findings.replaceChildren();
+    contact.hidden = outgoing.hidden = reply.hidden = ending.hidden = true;
+    chart.dataset.beacon = "hidden";
+    status.textContent = "READY · SCAN ANY TWO SITES";
+    updateReadouts();
+    redraw = true;
+  }
+
+  function nearbySite() {
+    let nearest;
+    let nearestDistance = Infinity;
+    for (const site of SITES) {
+      const separation = distance(survey.ship, site);
+      if (separation <= site.range && separation < nearestDistance) {
+        nearest = site;
+        nearestDistance = separation;
+      }
+    }
+    return nearest;
+  }
+
+  function nearBeacon() {
+    return survey.revealTime !== null && distance(survey.ship, BEACON) <= BEACON.range;
+  }
+
+  function appendFinding(site) {
+    const card = document.createElement("li");
+    card.className = "finding";
+    card.dataset.site = site.id;
+    const header = document.createElement("header");
+    const number = document.createElement("span");
+    number.className = "number";
+    number.textContent = site.number;
+    const bearing = document.createElement("span");
+    bearing.className = "bearing";
+    bearing.textContent = "BEARING " + site.bearing;
+    header.append(number, bearing);
+    const name = document.createElement("h3");
+    name.textContent = site.title;
+    const note = document.createElement("p");
+    note.textContent = site.id === 3 ? site.finding + " “" + survey.bufferedCall + "”" : site.finding;
+    card.append(header, name, note);
+    findings.append(card);
+  }
+
+  function scan(site) {
+    if (survey.scans.includes(site)) {
+      status.textContent = "SITE ALREADY LOGGED";
+      return;
+    }
+    survey.scans.push(site);
+    if (survey.bearings.length < 2) survey.bearings.push(site);
+    if (survey.bearings.length === 2 && survey.revealTime === null) {
+      survey.revealTime = clock;
+      chart.dataset.beacon = "revealed";
+    }
+
+    if (site.id === 3) {
+      const transferred = Math.round(TANK - survey.fuel);
+      survey.fuel = TANK;
+      survey.bufferedCall = CALL;
+      survey.relayTime = clock;
+      status.textContent = "RELAY TRANSFER +" + transferred + " FUEL";
+    } else {
+      status.textContent = survey.scans.length === 2 ? "CROSSING LOCATED" : "FINDING LOGGED";
+    }
+    appendFinding(site);
+    updateReadouts();
+    redraw = true;
+  }
+
+  function showAfter(delay, element) {
+    const timer = window.setTimeout(() => {
+      timers.delete(timer);
+      element.hidden = false;
+    }, delay);
+    timers.add(timer);
+  }
+
+  function transmit() {
+    survey.transmitting = true;
+    clearInput();
+    contact.hidden = outgoing.hidden = false;
+    status.textContent = "CONTACT LOG OPEN";
+    showAfter(1650, reply);
+    showAfter(3050, ending);
+    updateReadouts();
+    redraw = true;
+  }
+
+  function interact() {
+    if (survey.transmitting) return;
+    if (nearBeacon()) {
+      transmit();
+      return;
+    }
+    const site = nearbySite();
+    if (site) scan(site);
+    else status.textContent = "APPROACH A SITE TO SCAN";
+  }
+
+  function move(seconds) {
+    if (survey.transmitting) return false;
+    const active = direction => Array.from(pressed).some(key => movementKeys[key] === direction);
+    const xAxis = Number(active("right")) - Number(active("left"));
+    const yAxis = Number(active("down")) - Number(active("up"));
+    const magnitude = Math.hypot(xAxis, yAxis);
+    if (!magnitude || !seconds) return false;
+
+    const stride = SPEED * seconds / magnitude;
+    const next = {
+      x: clamp(survey.ship.x + xAxis * stride, 12, width - 12),
+      y: clamp(survey.ship.y + yAxis * stride, 12, height - 12),
+    };
+    const travelled = distance(survey.ship, next);
+    if (!travelled) return false;
+    const cost = fuelForDistance(travelled);
+    if (cost >= survey.fuel) {
+      survey.ship = { x: LAUNCH.x, y: LAUNCH.y, angle: -Math.PI / 4 };
+      survey.fuel = TANK;
+      clearInput();
+      status.textContent = "EMERGENCY RETURN · TANK FULL · LOG SAVED";
+    } else {
+      survey.fuel -= cost;
+      survey.ship = { ...next, angle: Math.atan2(yAxis, xAxis) };
+    }
+    return true;
+  }
+
+  // Keyboard travel uses cardinal and normalized diagonal legs.
+  function keyboardDistance(a, b) {
+    const dx = Math.abs(a.x - b.x);
+    const dy = Math.abs(a.y - b.y);
+    return Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy);
+  }
+
+  function approachDistance(ship, target) {
+    if (!target.range) return keyboardDistance(ship, target);
+    if (distance(ship, target) <= target.range) return 0;
+    let shortest = Infinity;
+    for (let sample = 0; sample < 180; sample++) {
+      const angle = sample * TAU / 180;
+      const edge = {
+        x: target.x + Math.cos(angle) * target.range,
+        y: target.y + Math.sin(angle) * target.range,
+      };
+      shortest = Math.min(shortest, keyboardDistance(ship, edge));
+    }
+    return shortest;
+  }
+
+  function updateInspection() {
+    if (!pointer || survey.transmitting) {
+      inspection.hidden = true;
+      return;
+    }
+    const targets = survey.revealTime === null ? SITES : [...SITES, BEACON];
+    const target = targets.find(site => distance(pointer, site) <= (site.radius ?? 29)) ??
+      (distance(pointer, LAUNCH) <= 25 ? LAUNCH : { ...pointer, title: "Chart point" });
+    const fuel = fuelForDistance(approachDistance(survey.ship, target));
+    const description = Math.round(distance(survey.ship, target)) + " units away · ~" + fuel.toFixed(1) +
+      (target.range ? " fuel to range" : " fuel to point");
+    const signature = target.title + description;
+    if (signature !== shownInspection) {
+      const title = document.createElement("strong");
+      title.textContent = target.title;
+      inspection.replaceChildren(title, description);
+      shownInspection = signature;
+    }
+    inspection.hidden = false;
+    const bounds = chart.getBoundingClientRect();
+    const left = clamp(pointer.x / width * bounds.width + 14, 7, bounds.width - inspection.offsetWidth - 7);
+    const top = clamp(pointer.y / height * bounds.height + 14, 7, bounds.height - inspection.offsetHeight - 7);
+    inspection.style.transform = "translate(" + left + "px," + top + "px)";
+  }
+
+  function updateReadouts() {
+    fuelMeter.value = survey.fuel;
+    const rounded = Math.ceil(survey.fuel - 1e-9);
+    if (rounded !== shownFuel) {
+      fuelValue.value = rounded;
+      shownFuel = rounded;
+    }
+    fuelBars.forEach((bar, index) => {
+      bar.style.setProperty("--fill", clamp(survey.fuel * 10 - index * 100, 0, 100) + "%");
+    });
+    const site = nearbySite();
+    let nextAction = "";
+    if (!survey.transmitting) {
+      if (nearBeacon()) nextAction = "[E] TRANSMIT CALL SIGN";
+      else if (site && !survey.scans.includes(site)) nextAction = "[E] SCAN " + site.number + " · " + site.title.toUpperCase();
+    }
+    if (shownAction !== nextAction) {
+      action.textContent = nextAction;
+      action.hidden = !nextAction;
+      shownAction = nextAction;
+    }
+    updateInspection();
+  }
+
+  function ellipse(ctx, x, y, rx, ry, color, thickness = 1, tilt = 0) {
     ctx.beginPath();
-    ctx.ellipse(0, 0, 98, ry, 0, 0, Math.PI);
+    ctx.ellipse(x, y, rx, ry, tilt, 0, TAU);
     ctx.strokeStyle = color;
-    ctx.lineWidth = width;
+    ctx.lineWidth = thickness;
     ctx.stroke();
   }
-  ctx.restore();
-  orbitPulse(site, reading);
-}
 
-const rim = [[-31,-23],[-13,-35],[8,-36],[28,-26],[38,-7],[33,18],[15,33],[-7,37],[-28,24],[-38,4]];
-const cracks = [[[-29,-22],[-17,-10],[-19,6],[-5,19],[3,34]],[[-17,-10],[-7,-18],[1,-17],[12,-27]], [[-19,6],[-28,15]], [[-5,19],[13,12],[19,-3],[34,-8]],[[13,12],[22,21],[31,20]],[[19,-3],[10,-10]]];
-
-function path(points, color, width) {
-  ctx.beginPath();
-  points.forEach(([x, y], index) => index ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width;
-  ctx.stroke();
-}
-
-function drawMoon(site, reading) {
-  const { x, y } = site;
-  glow(x, y, 91, '#8dcfff32');
-  ctx.save();
-  ctx.translate(x, y);
-  const frost = ctx.createLinearGradient(-28, -30, 38, 27);
-  frost.addColorStop(0, '#b5d6e6');
-  frost.addColorStop(.45, '#517b9f');
-  frost.addColorStop(1, '#1c3a62');
-  ctx.beginPath();
-  rim.forEach(([cx, cy], i) => i ? ctx.lineTo(cx, cy) : ctx.moveTo(cx, cy));
-  ctx.closePath();
-  ctx.fillStyle = frost;
-  ctx.fill();
-  ctx.strokeStyle = '#a4c4e6';
-  ctx.lineWidth = 1.3;
-  ctx.stroke();
-  path([rim[9], rim[0], rim[1], rim[2], rim[3]], '#e5f7ff', 4);
-  path([rim[4], rim[5], rim[6]], '#b6e2fb', 2.2);
-  path([rim[7], rim[8]], '#cfe9ff', 2.6);
-  for (const crack of cracks) path(crack, reading ? '#d1f4ff' : '#b8d8f4a0', reading ? 2 : 1.1);
-  if (reading) {
-    glow(4, 1, 47, '#a9e4ff6d');
-    path([[-12,11],[5,11],[5,-14],[20,-14]], '#0b2646', 6);
-    path([[-12,11],[5,11],[5,-14],[20,-14]], '#e9f9ff', 2.5);
-    path([[5,-9],[15,-9]], '#e9f9ff', 2.4);
+  function line(ctx, points, color, thickness = 1) {
+    ctx.beginPath();
+    ctx.moveTo(...points[0]);
+    for (const point of points.slice(1)) ctx.lineTo(...point);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = thickness;
+    ctx.stroke();
   }
-  ctx.restore();
-}
 
-function findReading(site) {
-  return readings.find(reading => reading.site === site);
-}
-
-function drawRelay(site, reading) {
-  const { x, y } = site;
-  glow(x, y, 96, '#5787b243');
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(-0.2);
-  const spine = [[-49, 0], [-32, -17], [-11, 0], [10, -17], [32, 0], [49, 0]];
-  path(spine, '#98bad9', 4);
-  path([[-49, 0], [-29, 17], [-11, 0], [10, 17], [32, 0]], '#8ba9c7', 3.5);
-  path([[-32, -17], [-29, 17], [10, 17], [10, -17], [-32, -17]], '#4e7198', 3);
-  path([[17, -12], [31, -24], [40, -24]], '#91b7dd', 3);
-  path([[17, 12], [31, 24], [40, 24]], '#91b7dd', 3);
-  const active = reading ? Math.floor((time - reading.time) / 0.29) : -1;
-  for (let i = 1; i < 5; i++) {
-    const [nx, ny] = spine[i];
-    if (active === i - 1) glow(nx, ny, 20, '#8ee8ffb8');
-    ctx.fillStyle = active === i - 1 ? '#dbf8ff' : reading ? '#7baacc' : '#233954';
-    ctx.fillRect(nx - 3.5, ny - 3.5, 7, 7);
+  function polygon(ctx, points, fill, edge, thickness = 1) {
+    ctx.beginPath();
+    ctx.moveTo(...points[0]);
+    for (const point of points.slice(1)) ctx.lineTo(...point);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (edge) {
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = thickness;
+      ctx.stroke();
+    }
   }
-  ctx.restore();
-}
 
-function drawSite(site) {
-  const reading = findReading(site);
-  const inRange = distance(ship, site) <= site.range;
-  if (inRange) ellipse(site.x, site.y, site.range, site.range, '#adcbef70', 1.6);
-  if (site.id === '01') drawGiant(site, reading);
-  else if (site.id === '02') drawMoon(site, reading);
-  else drawRelay(site, reading);
-  const y = site.y + (site.id === '01' ? -112 : site.id === '02' ? 70 : 62);
-  ctx.fillStyle = '#0a1526e8';
-  const text = `${site.id}  ${site.name.toUpperCase()}`;
-  ctx.font = '700 20px "DejaVu Sans Mono", monospace';
-  const width = ctx.measureText(text).width + 24;
-  ctx.fillRect(site.x - width / 2, y - 21, width, 29);
-  label(text, site.x, y, 20, reading ? '#e6f2ff' : '#b9cee4', 'center', 700);
-  if (inRange && !reading) label('E  SCAN', site.x, y + 29, 18, '#deefff', 'center', 700);
-}
+  function glow(ctx, x, y, radius, color) {
+    const light = ctx.createRadialGradient(x, y, 0, x, y, radius);
+    light.addColorStop(0, color);
+    light.addColorStop(1, "transparent");
+    ctx.fillStyle = light;
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  }
 
-function distance(a, b) {
-  return Math.hypot(a.x - b.x, a.y - b.y);
-}
+  function makeSky() {
+    const layer = document.createElement("canvas");
+    layer.width = width;
+    layer.height = height;
+    const ctx = layer.getContext("2d");
+    const sky = ctx.createLinearGradient(0, 0, width, height);
+    sky.addColorStop(0, "#0b1829");
+    sky.addColorStop(0.55, "#080f1c");
+    sky.addColorStop(1, "#0a1727");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, width, height);
+    glow(ctx, 185, 274, 200, "#22426562");
+    glow(ctx, 490, 547, 172, "#294d7968");
+    glow(ctx, 701, 77, 187, "#182e4f55");
 
-function bearing(site) {
-  const degrees = Math.round((Math.atan2(BEACON.x - site.x, site.y - BEACON.y) * 180 / Math.PI + 360) % 360);
-  return String(degrees).padStart(3, '0') + '°';
-}
+    for (let n = 0; n <= width; n += 32) {
+      line(ctx, [[n + 0.5, 10], [n + 0.5, height - 10]], n % 128 ? "#9fbad810" : "#aac4e526");
+    }
+    for (let n = 25; n < height; n += 32) {
+      line(ctx, [[10, n + 0.5], [width - 10, n + 0.5]], (n - 25) % 128 ? "#9fbad810" : "#aac4e526");
+    }
+    let seed = 19261;
+    function random() {
+      seed = (1664525 * seed + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    }
+    for (let i = 0; i < 265; i++) {
+      const x = 13 + random() * (width - 26);
+      const y = 13 + random() * (height - 26);
+      const rare = random() > 0.91;
+      ctx.fillStyle = rare ? "#b9d4e587" : "#98b6d750";
+      const size = rare ? 0.8 + random() : 0.35 + random() * 0.55;
+      ctx.fillRect(x, y, size, size);
+    }
+    ctx.strokeStyle = "#7792ae3b";
+    ctx.strokeRect(10.5, 10.5, width - 21, height - 21);
+    ctx.strokeStyle = "#7792ae22";
+    ctx.strokeRect(15.5, 15.5, width - 31, height - 31);
+    return layer;
+  }
 
-function drawBearings(reveal) {
-  for (const [index, reading] of (triangulation?.sources ?? readings).entries()) {
-    const { site } = reading;
+  function drawGiant(ctx) {
+    const { x, y } = SITES[0];
+    ctx.save();
+    ctx.translate(x, y);
+    glow(ctx, 0, 0, 118, "#34597551");
+    ellipse(ctx, 0, 0, 103, 32, "#587a9c49", 1, -0.41);
+    ellipse(ctx, 0, 0, 99, 23, "#9ab6cebf", 1.7, -0.41);
+    ellipse(ctx, 0, 0, 94, 18, "#a6c3db70", 0.9, -0.41);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, 0, 50, 0, TAU);
+    ctx.clip();
+    const surface = ctx.createLinearGradient(-28, -48, 27, 53);
+    surface.addColorStop(0, "#94b2c1");
+    surface.addColorStop(0.45, "#56768d");
+    surface.addColorStop(1, "#202f49");
+    ctx.fillStyle = surface;
+    ctx.fillRect(-51, -51, 102, 102);
+    for (let i = 0; i < 17; i++) {
+      const yBand = -50 + i * 6.05;
+      ctx.beginPath();
+      ctx.moveTo(-54, yBand - 4);
+      ctx.bezierCurveTo(-14, yBand + 12, 18, yBand + 7, 54, yBand - 9);
+      ctx.strokeStyle = ["#d3e2e638", "#28466156", "#8eaec147", "#1f365247"][i % 4];
+      ctx.lineWidth = [2.5, 4, 3, 1.4][i % 4];
+      ctx.stroke();
+    }
+    ctx.restore();
+    ellipse(ctx, 0, 0, 50, 50, "#c0d3de69", 1);
+    ctx.rotate(-0.41);
+    for (const [rx, ry, color, thickness] of [[99, 23, "#c5d9e9df", 2.2], [94, 18, "#92aec8d0", 1.4], [103, 28, "#93aec97e", 1]]) {
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = thickness;
+      ctx.stroke();
+    }
+    ctx.restore();
+    for (const [dx, dy, size] of [[89, -55, 2.2], [96, -43, 2.3], [101, -32, 3.6]]) {
+      ctx.fillStyle = "#b0ccdf9c";
+      ctx.beginPath();
+      ctx.arc(x + dx, y + dy, size, 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  function drawMoon(ctx) {
+    const { x, y } = SITES[1];
+    ctx.save();
+    ctx.translate(x, y);
+    glow(ctx, 0, 0, 96, "#355f8d58");
+    const rim = [[-29,-27],[-9,-39],[15,-35],[32,-20],[39,-2],[32,23],[11,36],[-12,38],[-32,22],[-40,2]];
+    const ice = ctx.createLinearGradient(-39,-38,34,31);
+    ice.addColorStop(0, "#a6c6d3");
+    ice.addColorStop(.48, "#4b708a");
+    ice.addColorStop(1, "#213b57");
+    polygon(ctx, rim, ice, "#c7e0e8", 1.8);
+    polygon(ctx, [[-29,-27],[-9,-39],[15,-35],[8,-25],[-15,-21],[-23,6],[-32,22],[-40,2]], "#bed8df49");
+    polygon(ctx, [[8,-25],[15,-35],[32,-20],[39,-2],[18,8],[4,-5]], "#2d4e6578");
+    polygon(ctx, [[-32,22],[-23,6],[-8,14],[9,31],[11,36],[-12,38]], "#88acc447");
+    polygon(ctx, [[-15,-21],[8,-25],[4,-5],[-8,14],[-23,6]], "#b3cbd522");
+    line(ctx, [[-12,38],[-8,14],[4,-5],[8,-25],[15,-35]], "#b1d1e086", 1);
+    line(ctx, [[-29,-27],[-15,-21],[-23,6],[-8,14],[18,8],[39,-2]], "#c3dce082", 1);
+    line(ctx, [[18,8],[16,21],[32,23]], "#b2d2e29c");
+    if (survey.scans.includes(SITES[1])) {
+      line(ctx, [[-15,14],[5,10],[8,-15],[22,-15]], "#112638", 5);
+      line(ctx, [[-15,14],[5,10],[8,-15],[22,-15]], "#d2edf2", 1.4);
+      line(ctx, [[6,1],[16,3],[16,16],[30,18]], "#c0e0efaf", 1.4);
+    }
+    ctx.restore();
+  }
+
+  function drawRelay(ctx) {
+    const { x, y } = SITES[2];
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(-0.15);
+    glow(ctx, 0, 0, 72, "#2a537056");
+    const hull = [[-48,7],[-33,-11],[-2,-17],[18,-12],[34,2],[10,19],[-30,23]];
+    polygon(ctx, hull, "#162e43", "#82a1b9", 2.8);
+    line(ctx, [[-48,7],[-30,23],[-33,-11],[-7,17],[-2,-17],[17,13],[18,-12],[34,2]], "#93b1c7", 2.7);
+    line(ctx, [[12,-14],[25,-29],[37,-30]], "#8baec6", 2.3);
+    line(ctx, [[21,10],[38,26],[48,25]], "#8baec6", 2.3);
+    line(ctx, [[31,-1],[43,-5],[52,-4]], "#8baec6", 2.3);
+    if (survey.relayTime !== null) {
+      const time = clock - survey.relayTime;
+      for (let i = 0; i < 3; i++) {
+        if (time < i * 165) continue;
+        const lightX = -27 + i * 19;
+        glow(ctx, lightX, 7, 12, "#a2cce88c");
+        ctx.fillStyle = "#d9edf5";
+        ctx.fillRect(lightX - 2, 5, 4, 4);
+      }
+    }
+    ctx.restore();
+  }
+
+  function chartLabel(ctx, x, y, words, color = "#d9e7f2", padding = 7) {
+    ctx.font = "700 18px Consolas, monospace";
+    ctx.textAlign = "center";
+    const labelWidth = ctx.measureText(words).width;
+    ctx.fillStyle = "#091420db";
+    ctx.fillRect(x - labelWidth / 2 - padding, y - 16, labelWidth + padding * 2, 25);
+    ctx.fillStyle = color;
+    ctx.fillText(words, x, y + 1);
+  }
+
+  function bearingEnd(site) {
+    if (survey.revealTime !== null) return BEACON;
     const dx = BEACON.x - site.x;
     const dy = BEACON.y - site.y;
-    const len = Math.hypot(dx, dy);
-    const edge = Math.min(dx > 0 ? (WIDTH - 12 - site.x) / dx : (12 - site.x) / dx,
-      dy > 0 ? (HEIGHT - 12 - site.y) / dy : (12 - site.y) / dy);
-    const aim = index === 0 ? 1 + (edge - 1) * (1 - reveal) : 1;
-    const travel = Math.min(1, (time - reading.time) / 0.78);
-    const start = (site.id === '01' ? 49 : site.id === '02' ? 38 : 43) / len;
-    const end = travel === 1 ? aim : start + (aim - start) * travel;
-    const [x, y, ex, ey] = [site.x + dx * start, site.y + dy * start, site.x + dx * end, site.y + dy * end];
-    segment(x, y, ex, ey, '#f2b55726', 12);
-    segment(x, y, ex, ey, '#f5c776', 3);
-    segment(x, y, ex, ey, '#ffe7b3', 1);
+    const xLimit = dx > 0 ? width - 11 : 11;
+    const yLimit = dy > 0 ? height - 11 : 11;
+    const factor = Math.min(dx ? (xLimit - site.x) / dx : Infinity, dy ? (yLimit - site.y) / dy : Infinity);
+    return { x: site.x + dx * factor, y: site.y + dy * factor };
   }
-}
 
-function drawBeacon(reveal) {
-  if (reveal < BEACON_APPEARS_AT) return;
-  const { x, y } = BEACON;
-  const pulse = (time - triangulation.time - REVEAL_SECONDS * BEACON_APPEARS_AT) / PULSE_SECONDS;
-  glow(x, y, 63, '#f8bd6047');
-  if (pulse < 1) {
-    const radius = 31 + pulse * 23;
-    ellipse(x, y, radius, radius, `rgba(248,192,110,${.34 * (1 - pulse)})`, 2);
+  function drawBearings(ctx) {
+    ctx.save();
+    ctx.shadowColor = "#e7bb73a6";
+    ctx.shadowBlur = 9;
+    for (const site of survey.bearings) {
+      const end = bearingEnd(site);
+      const segment = [[site.x, site.y], [end.x, end.y]];
+      line(ctx, segment, "#8d714d73", 4.5);
+      line(ctx, segment, AMBER, 2);
+    }
+    ctx.restore();
   }
-  ellipse(x, y, 23, 23, '#ffda9aa4', 1.6);
-  ctx.beginPath();
-  ctx.moveTo(x, y - 14); ctx.lineTo(x + 14, y);
-  ctx.lineTo(x, y + 14); ctx.lineTo(x - 14, y);
-  ctx.closePath();
-  ctx.fillStyle = amber;
-  ctx.fill();
-  ellipse(x, y, 4, 4, '#121825', 2);
-  ctx.fillStyle = '#0a1423';
-  ctx.fillRect(x - 111, y - 81, 222, 51);
-  segment(x - 110, y - 32, x + 110, y - 32, '#b6905c', 1.5);
-  label('NEW BEACON', x, y - 57, 25, amber, 'center', 700);
-  label('2 SIGNALS MATCHED', x, y - 38, 16, '#e6cc9f', 'center', 700);
-  if (distance(ship, BEACON) <= BEACON.range && contactTime === null) {
-    label('E  TRANSMIT', x, y + 62, 18, '#dcecff', 'center', 700);
+
+  function drawBeacon(ctx) {
+    if (survey.revealTime === null) return;
+    const { x, y } = BEACON;
+    const progress = (clock - survey.revealTime) / 800;
+    glow(ctx, x, y, 64, "#b3824950");
+    if (progress < 1) {
+      ellipse(ctx, x, y, 21 + progress * 42, 21 + progress * 42, "rgba(229,197,138," + (1 - progress) * 0.78 + ")", 1.5);
+    }
+    ellipse(ctx, x, y, 22, 22, "#e5c58a94");
+    polygon(ctx, [[x,y-13],[x+13,y],[x,y+13],[x-13,y]], AMBER, "#f0d9a8", 1.5);
+    ellipse(ctx, x, y, 4, 4, "#21314a", 2);
+    chartLabel(ctx, x, y - 59, "NEW BEACON", AMBER);
+    ctx.fillStyle = "#d9c59c";
+    ctx.textAlign = "center";
+    ctx.font = "600 15px Consolas, monospace";
+    ctx.fillText("2 SIGNALS MATCHED", x, y - 37);
+    line(ctx, [[x - 110,y - 31],[x + 110,y - 31]], "#e5c58a85");
   }
-}
 
-function drawShip() {
-  const { x, y, angle } = ship;
-  glow(x, y, 44, '#91bde54d');
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  if (ship.moving) {
-    ctx.fillStyle = '#75b9f6';
-    ctx.beginPath();
-    ctx.moveTo(-13, -6); ctx.lineTo(-33 - 4 * Math.sin(time * 23), 0); ctx.lineTo(-13, 6);
-    ctx.closePath(); ctx.fill();
+  function drawShip(ctx) {
+    const { x, y, angle } = survey.ship;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.shadowColor = "#c4d6d9b0";
+    ctx.shadowBlur = 10;
+    polygon(ctx, [[16,0],[-11,-9],[-7,0],[-11,9]], "#eff1e6", "#fbfbec");
+    ctx.shadowBlur = 0;
+    polygon(ctx, [[7,0],[-6,-4.1],[-4,0],[-6,4.1]], "#0a182a");
+    ctx.restore();
+    ctx.fillStyle = "#e0e9ed";
+    ctx.font = "700 13px Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("MERIDIAN", x, y - 24);
   }
-  ctx.beginPath();
-  ctx.moveTo(20, 0); ctx.lineTo(0, -8); ctx.lineTo(-8, -10); ctx.lineTo(-13, -10);
-  ctx.lineTo(-10, 0); ctx.lineTo(-13, 10); ctx.lineTo(-8, 10); ctx.lineTo(0, 8);
-  ctx.closePath();
-  ctx.fillStyle = ivory;
-  ctx.fill();
-  ctx.strokeStyle = '#6886a1';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(11, 0); ctx.lineTo(3, -4); ctx.lineTo(-5, -3.5);
-  ctx.lineTo(-6, 0); ctx.lineTo(-5, 3.5); ctx.lineTo(3, 4);
-  ctx.closePath();
-  ctx.fillStyle = '#0a182a';
-  ctx.fill();
-  ctx.restore();
-  label('MERIDIAN', x, y - 24, 14, '#eaf5ff', 'center', 700);
-}
 
-function draw() {
-  ctx.setTransform(chart.width / WIDTH, 0, 0, chart.height / HEIGHT, 0, 0);
-  ctx.drawImage(sky, 0, 0, WIDTH, HEIGHT);
-  ellipse(LAUNCH.x, LAUNCH.y, 20, 20, '#7398c168', 1.6);
-  ellipse(LAUNCH.x, LAUNCH.y, 10, 10, '#7398c18c', 1.1);
-  label('LAUNCH', LAUNCH.x, LAUNCH.y + 45, 15, '#95b1cf', 'center');
-  const reveal = triangulation ? Math.min(1, (time - triangulation.time) / REVEAL_SECONDS) : 0;
-  drawBearings(reveal);
-  for (const site of SITES) drawSite(site);
-  drawBeacon(reveal);
-  drawShip();
-}
+  const sky = makeSky();
 
-function resize() {
-  const rect = chart.getBoundingClientRect();
-  chart.width = Math.round(rect.width * devicePixelRatio);
-  chart.height = Math.round(rect.height * devicePixelRatio);
-  draw();
-}
-
-function movementCost(units) {
-  return units * FUEL_PER_UNIT;
-}
-
-function updateFuel() {
-  const amount = Math.ceil(fuel);
-  fuelAmount.textContent = amount;
-  fuelMeter.setAttribute('aria-valuenow', amount);
-  fuelMeter.style.setProperty('--fuel', fuel / TANK);
-}
-
-function notify(text, seconds = 5) {
-  statusLine.textContent = text;
-  statusLine.hidden = false;
-  statusUntil = time + seconds;
-}
-
-function updateInspection() {
-  const targets = triangulation ? [...SITES, BEACON] : SITES;
-  const site = pointer && targets.find(candidate => distance(pointer, candidate) <= candidate.range);
-  inspect.hidden = !site;
-  if (site) {
-    const dx = Math.abs(ship.x - site.x), dy = Math.abs(ship.y - site.y);
-    const center = Math.hypot(dx, dy);
-    const approach = center > site.range ? (center - site.range) / center : 0;
-    const units = (Math.max(dx, dy) + (Math.SQRT2 - 1) * Math.min(dx, dy)) * approach;
-    inspect.textContent = `${site.name} · ${Math.ceil(center)} u · ≈${Math.ceil(movementCost(units))} fuel`;
+  function paint() {
+    const ctx = context;
+    ctx.drawImage(sky, 0, 0);
+    const site = nearbySite();
+    if (site && !survey.transmitting) ellipse(ctx, site.x, site.y, site.range, site.range, "#829bb772");
+    if (nearBeacon() && !survey.transmitting) ellipse(ctx, BEACON.x, BEACON.y, BEACON.range, BEACON.range, "#e5c58a60");
+    ellipse(ctx, LAUNCH.x, LAUNCH.y, 20, 20, "#8fa9c47a");
+    ellipse(ctx, LAUNCH.x, LAUNCH.y, 11, 11, "#7094b067");
+    ctx.fillStyle = "#9db1c5";
+    ctx.font = "500 13px Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("LAUNCH", LAUNCH.x, LAUNCH.y + 45);
+    drawBearings(ctx);
+    drawGiant(ctx);
+    drawMoon(ctx);
+    drawRelay(ctx);
+    for (const object of SITES) {
+      chartLabel(ctx, object.mark.x, object.mark.y, object.number + "  " + object.title.toUpperCase());
+    }
+    drawBeacon(ctx);
+    drawShip(ctx);
   }
-  chart.style.cursor = site ? 'crosshair' : '';
-}
 
-function interact() {
-  if (contactTime !== null) return;
-  if (triangulation && distance(ship, BEACON) <= BEACON.range) {
-    contactTime = time;
-    contact.hidden = false;
-    keys.clear();
-    return;
+  function frame(timestamp) {
+    const seconds = previousTime === null ? 0 : clamp((timestamp - previousTime) / 1000, 0, 0.05);
+    previousTime = timestamp;
+    clock = timestamp;
+    if (move(seconds)) {
+      redraw = true;
+      updateReadouts();
+    }
+    const activeEffect = (survey.revealTime !== null && clock - survey.revealTime < 800) ||
+      (survey.relayTime !== null && clock - survey.relayTime < 330);
+    if (redraw || activeEffect || paintWasAnimated) {
+      paint();
+      redraw = false;
+    }
+    paintWasAnimated = activeEffect;
+    requestAnimationFrame(frame);
   }
-  const site = SITES.filter(candidate => !findReading(candidate) && distance(ship, candidate) <= candidate.range)
-    .sort((a, b) => distance(ship, a) - distance(ship, b))[0];
-  if (!site) return;
-  readings.push({ site, time });
-  if (readings.length === 2) triangulation = { sources: readings.slice(), time };
-  const row = document.createElement('li');
-  const header = document.createElement('div');
-  const id = document.createElement('span');
-  const heading = document.createElement('span');
-  const name = document.createElement('strong');
-  const finding = document.createElement('p');
-  header.className = 'finding-header';
-  id.className = 'site-number';
-  id.textContent = site.id;
-  heading.textContent = `BEARING ${bearing(site)}`;
-  name.textContent = site.name;
-  finding.textContent = site.finding;
-  header.append(id, heading);
-  row.append(header, name, finding);
-  if (site.id === '03' && !relayUsed) {
-    const gained = Math.ceil(TANK - fuel);
-    relayUsed = true;
-    fuel = TANK;
-    updateFuel();
-    const refill = document.createElement('p');
-    refill.textContent = `Fuel +${gained} · tank full`;
-    row.append(refill);
-    notify(`RELAY TRANSFER  +${gained} FUEL`);
-  }
-  log.append(row);
-  updateInspection();
-}
 
-function moveShip(x, y, step) {
-  const length = Math.hypot(x, y);
-  ship.moving = length > 0 && contactTime === null;
-  if (!ship.moving) return;
-  const nextX = Math.max(26, Math.min(WIDTH - 26, ship.x + x / length * SPEED * step));
-  const nextY = Math.max(26, Math.min(HEIGHT - 26, ship.y + y / length * SPEED * step));
-  fuel -= movementCost(Math.hypot(nextX - ship.x, nextY - ship.y));
-  if (fuel <= 0) {
-    Object.assign(ship, LAUNCH, { angle: -0.75, moving: false });
-    fuel = TANK;
-    keys.clear();
-    notify('EMERGENCY RETURN · TANK FULL · LOG SAVED');
-  } else {
-    ship.x = nextX;
-    ship.y = nextY;
-    ship.angle = Math.atan2(y, x);
-  }
-  updateFuel();
-  if (pointer) updateInspection();
-}
-
-function frame(now) {
-  const step = previousFrame === null ? 0 : Math.min(0.05, (now - previousFrame) / 1000);
-  previousFrame = now;
-  time += step;
-  const x = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'));
-  const y = Number(keys.has('KeyS') || keys.has('ArrowDown')) - Number(keys.has('KeyW') || keys.has('ArrowUp'));
-  moveShip(x, y, step);
-  if (time >= statusUntil) statusLine.hidden = true;
-  if (contactTime !== null) {
-    reply.hidden = time - contactTime < 1.65;
-    conclusion.hidden = time - contactTime < 3.05;
-  }
-  draw();
+  window.addEventListener("keydown", event => {
+    const key = event.key.toLowerCase();
+    if (Object.hasOwn(movementKeys, key)) {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      if (!event.repeat) pressed.add(key);
+    } else if (key === "e" && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey) {
+      interact();
+    }
+  });
+  window.addEventListener("keyup", event => pressed.delete(event.key.toLowerCase()));
+  window.addEventListener("blur", clearInput);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearInput();
+  });
+  chart.addEventListener("pointermove", event => {
+    const bounds = chart.getBoundingClientRect();
+    pointer = {
+      x: (event.clientX - bounds.left) * width / bounds.width,
+      y: (event.clientY - bounds.top) * height / bounds.height,
+    };
+    updateInspection();
+  });
+  chart.addEventListener("pointerleave", () => {
+    pointer = null;
+    updateInspection();
+  });
+  resetButton.addEventListener("click", reset);
+  reset();
+  paint();
   requestAnimationFrame(frame);
-}
+})();
 
-const movement = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight']);
-window.addEventListener('keydown', event => {
-  if (movement.has(event.code)) { event.preventDefault(); keys.add(event.code); }
-  if (event.code === 'KeyE' && !event.repeat) interact();
-});
-window.addEventListener('keyup', event => keys.delete(event.code));
-window.addEventListener('blur', () => keys.clear());
-chart.addEventListener('pointermove', event => {
-  const rect = chart.getBoundingClientRect();
-  pointer = { x: (event.clientX - rect.left) / rect.width * WIDTH, y: (event.clientY - rect.top) / rect.height * HEIGHT };
-  updateInspection();
-});
-chart.addEventListener('pointerleave', () => { pointer = null; updateInspection(); });
-document.querySelector('#reset').addEventListener('click', () => {
-  Object.assign(ship, LAUNCH, { angle: -0.75, moving: false });
-  readings.length = 0;
-  triangulation = null;
-  relayUsed = false;
-  contactTime = null;
-  fuel = TANK;
-  statusUntil = 0;
-  contact.hidden = reply.hidden = conclusion.hidden = true;
-  statusLine.hidden = true;
-  keys.clear();
-  log.querySelectorAll('li:not(.launch-record)').forEach(row => row.remove());
-  updateFuel();
-  updateInspection();
-});
-new ResizeObserver(resize).observe(chart);
-resize();
-requestAnimationFrame(frame);
