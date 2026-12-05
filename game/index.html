@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Quiet Meridian</title>
+  <link rel="stylesheet" href="survey.css">
+  <script defer src="survey.js"></script>
+</head>
+<body>
+  <main class="console" aria-label="Quiet Meridian survey console">
+    <header class="mast">
+      <div class="identity">
+        <span class="insignia" aria-hidden="true"><i></i></span>
+        <h1>Quiet Meridian</h1>
+      </div>
+      <div class="fuel" role="meter" aria-label="Fuel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+        <div><span>FUEL</span><strong><b id="fuel-amount">100</b><span> / 100</span></strong></div>
+        <div class="fuel-bar" aria-hidden="true"></div>
+      </div>
+    </header>
+    <div class="workspace">
+      <section class="chart" aria-label="Flight chart">
+        <canvas id="chart" aria-label="Flight chart with three survey sites"></canvas>
+        <div class="chart-label">FLIGHT CHART</div>
+        <div class="status" id="status" role="status" hidden></div>
+        <div class="inspect" id="inspect" hidden></div>
+        <section class="contact" id="contact" aria-label="Contact log" aria-live="polite" hidden>
+          <h2>Contact log</h2>
+          <p id="outgoing"><span>OUTGOING</span> <strong>MERIDIAN calling. Do you copy?</strong></p>
+          <p id="reply" hidden><span>REPLY</span> <strong>MERIDIAN calling. Do you copy?</strong></p>
+          <p id="conclusion" hidden>The beacon repeated our call sign in our own voice.</p>
+        </section>
+      </section>
+      <aside class="journal" aria-label="Survey log">
+        <h2>Survey log</h2>
+        <ol id="findings" aria-live="polite">
+          <li class="launch-record"><span>LAUNCH</span><strong>Call sign MERIDIAN</strong></li>
+        </ol>
+      </aside>
+    </div>
+    <footer class="controls">
+      <span><kbd>WASD</kbd><span class="alternate"> / arrows</span> Fly</span>
+      <span><kbd>E</kbd> Scan / transmit</span>
+      <span><span class="pointer" aria-hidden="true"></span> Mouse inspect</span>
+      <button id="reset" type="button" title="Restart survey">Reset</button>
+    </footer>
+  </main>
+</body>
+</html>
